@@ -1,0 +1,75 @@
+
+#!/bin/bash
+ 
+# ==========================================================
+# submission_processor.sh
+# Processes student assignment submissions in a directory:
+#   1. Detects duplicate submissions (by file content, not name)
+#   2. Backs up unique submissions
+#   3. Generates a summary report
+#   4. Logs all errors separately
+# ==========================================================
+ 
+SUBMISSIONS_DIR="./submissions"     # Folder containing raw student submissions
+BACKUP_DIR="./backup_unique"        # Destination for unique files
+REPORT_FILE="./system_report.txt"   # Summary report
+ERROR_LOG="./errors.log"            # Separate error log
+HASH_LOG="./hashes.tmp"             # Temporary file to track seen checksums
+ 
+# Create backup directory if it doesn't exist; log failure if it can't be created
+mkdir -p "$BACKUP_DIR" 2>>"$ERROR_LOG"
+ 
+# Reset log/temp files at the start of each run
+> "$HASH_LOG"
+> "$ERROR_LOG"
+ 
+total_files=0
+duplicate_files=0
+backed_up_files=0
+ 
+# Loop through every item in the submissions directory
+for file in "$SUBMISSIONS_DIR"/*; do
+    if [ -f "$file" ]; then
+        total_files=$((total_files + 1))
+ 
+        # Compute an MD5 checksum of file CONTENT (catches duplicates even if filenames differ)
+        hash=$(md5sum "$file" 2>>"$ERROR_LOG" | awk '{print $1}')
+ 
+        if [ -z "$hash" ]; then
+            echo "Error: Could not compute hash for $file" >> "$ERROR_LOG"
+            continue
+        fi
+ 
+        # Check whether this checksum has already been seen
+        if grep -q "^$hash$" "$HASH_LOG" 2>/dev/null; then
+            duplicate_files=$((duplicate_files + 1))
+        else
+            echo "$hash" >> "$HASH_LOG"
+            cp "$file" "$BACKUP_DIR/" 2>>"$ERROR_LOG"
+ 
+            if [ $? -eq 0 ]; then
+                backed_up_files=$((backed_up_files + 1))
+            else
+                echo "Error: Failed to back up $file" >> "$ERROR_LOG"
+            fi
+        fi
+    fi
+done
+ 
+# Build the report using a grouped command block redirected once to the report file
+{
+    echo "===== Submission Processing Report ====="
+    echo "Date: $(date)"
+    echo "Source directory: $SUBMISSIONS_DIR"
+    echo "Total files processed: $total_files"
+    echo "Duplicate files found: $duplicate_files"
+    echo "Unique files backed up: $backed_up_files"
+    echo "=========================================="
+} > "$REPORT_FILE"
+ 
+# Clean up temporary hash tracking file
+rm -f "$HASH_LOG"
+ 
+echo "Processing complete."
+echo "Report: $REPORT_FILE"
+echo "Errors (if any): $ERROR_LOG"
